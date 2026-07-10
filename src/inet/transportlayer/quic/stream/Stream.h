@@ -34,6 +34,7 @@ public:
     // ReceiveStream
     void bufferReceivedData(Ptr<const Chunk> data, uint64_t offset);
     void updateHighestRecievedOffset(uint64_t offset);
+    uint64_t getHighestRecievedOffset();
     void processFlowControlResponder(uint64_t offset);
     void onDataBlockedFrameReceived(uint64_t streamDataLimit);
     void onMaxStreamDataFrameReceived(uint64_t maxStreamData);

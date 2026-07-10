@@ -388,14 +388,22 @@ void Connection::processReceivedData(uint64_t streamId, uint64_t offset, Ptr<con
     totalReceivedDataBytes += dataLength;
     stats->getMod()->emit(totalRcvAppDataStat, totalReceivedDataBytes);
 
+    // Flow control accounts for each stream byte exactly once (RFC 9000 4.1: the connection
+    // limit counts the sum of the maximum offsets across streams). Retransmitted frames carry
+    // bytes we already counted, so only the part beyond the stream's highest received offset
+    // consumes window; a pure duplicate contributes nothing.
+    uint64_t streamEndOffset = offset + dataLength;
+    uint64_t highestRecievedOffset = stream->getHighestRecievedOffset();
+    uint64_t newDataLength = streamEndOffset > highestRecievedOffset ? streamEndOffset - highestRecievedOffset : 0;
+
     //check rwnd before process data
-    if(stream->isAllowedToReceivedData(dataLength)){
+    if(stream->isAllowedToReceivedData(newDataLength)){
 
         stream->bufferReceivedData(data, offset);
-        stream->updateHighestRecievedOffset(offset + dataLength);
+        stream->updateHighestRecievedOffset(streamEndOffset);
         stream->measureStreamRcvDataBytes(dataLength);
 
-        connectionFlowControlResponder->updateHighestRecievedOffset(dataLength);
+        connectionFlowControlResponder->updateHighestRecievedOffset(newDataLength);
     }
 
     if (stream->hasDataForApp()) appSocket->sendDataNotification(streamId, stream->getAvailableDataSizeForApp());

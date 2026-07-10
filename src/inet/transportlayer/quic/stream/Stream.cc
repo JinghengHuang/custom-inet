@@ -210,6 +210,10 @@ void Stream::updateHighestRecievedOffset(uint64_t offset){
     streamFlowControlResponder->updateHighestRecievedOffset(offset);
 }
 
+uint64_t Stream::getHighestRecievedOffset(){
+    return streamFlowControlResponder->getHighestRecievedOffset();
+}
+
 bool Stream::hasDataForApp()
 {
     return receiveQueue->hasDataForApp();

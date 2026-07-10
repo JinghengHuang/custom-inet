@@ -23,6 +23,7 @@ public:
     virtual ~FlowControlResponder();
 
     virtual uint64_t getRcvwnd();
+    virtual uint64_t getHighestRecievedOffset() { return highestRecievedOffset; }
     virtual void updateConsumedData(uint64_t dataSize);
     virtual bool isSendMaxDataFrame();
 
