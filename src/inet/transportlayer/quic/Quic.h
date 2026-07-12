@@ -33,6 +33,10 @@ class Quic : public OperationalBase
     virtual UdpSocket *createUdpSocket();
     virtual UdpSocket *findUdpSocket(L3Address addr, uint16_t port);
     virtual AppSocket *findOrCreateAppSocket(int socketId);
+    // Current send-queue occupancy in bytes for one app socket's connection, or 0 if it has none
+    // yet. Lets an app keep the transport queue shallow instead of guessing at it from the
+    // full/drain indications, which only report threshold crossings.
+    virtual int64_t getSendQueueLength(int socketId);
     virtual void addConnection(uint64_t connectionId, Connection *connection);
     virtual void removeConnectionId(uint64_t connectionId);
     IRoutingTable *getRoutingTable();

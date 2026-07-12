@@ -153,7 +153,11 @@ void Connection::newStreamData(uint64_t streamId, Ptr<const Chunk> data)
         stream->enqueueDataFromApp(data);
         sendPackets();
 
-        if (sendQueueLimit <= getStreamsSendQueueLength()) {
+        uint64_t queueLength = getStreamsSendQueueLength();
+        if (queueLength >= sendQueueLimit*sendQueueLowWaterRatio) {
+            sendQueueBelowLowWater = false;
+        }
+        if (sendQueueLimit <= queueLength) {
             // tell app that it must stop sending
             acceptDataFromApp = false;
             appSocket->sendSendQueueFull();
@@ -471,13 +475,16 @@ void Connection::handleAckFrame(const Ptr<const AckFrameHeader>& frameHeader, Pa
 {
     reliabilityManager->onAckReceived(frameHeader, pnSpace);
 
-    if (!acceptDataFromApp) {
-        if (getStreamsSendQueueLength() < sendQueueLimit*sendQueueLowWaterRatio) {
-            // tell app that it can send again
-            acceptDataFromApp = true;
-            appSocket->sendSendQueueDrain();
-        }
+    // Raise the drain indication on every downward crossing of the low-water mark, not only when
+    // recovering from a full send queue. An app that paces its writes to stay under sendQueueLimit
+    // never trips the full condition, so a drain-only-after-full signal would never reach it and it
+    // could not tell that the queue has room again.
+    bool belowLowWater = getStreamsSendQueueLength() < sendQueueLimit*sendQueueLowWaterRatio;
+    if (belowLowWater && !sendQueueBelowLowWater) {
+        acceptDataFromApp = true;
+        appSocket->sendSendQueueDrain();
     }
+    sendQueueBelowLowWater = belowLowWater;
 
     // ack might opened the cwnd
     sendPackets();

@@ -227,6 +227,11 @@ class Connection
     bool acceptDataFromApp;
     int sendQueueLimit;
     double sendQueueLowWaterRatio;
+    // Tracks which side of the low-water mark the send queue was on, so the drain indication can be
+    // raised on every downward crossing rather than only when recovering from a full queue. An app
+    // that keeps its writes below sendQueueLimit never triggers the full condition, and would
+    // otherwise never hear from us again.
+    bool sendQueueBelowLowWater = true;
     double maxDataFrameThreshold;
     double maxStreamDataFrameThreshold;
     bool roundConsumedDataValue;
@@ -256,6 +261,11 @@ class Connection
 
     void sendPacket(QuicPacket *packet, PacketNumberSpace pnSpace, bool track = true);
     Stream *findOrCreateStream(uint64_t streamid);
+
+  public:
+    // Bytes held in all stream send queues (unsent plus sent-but-unacked). Exposed so an app can
+    // read the true occupancy and pace its writes: the send-queue full/drain indications alone only
+    // tell it about threshold crossings, from which the occupancy cannot be reconstructed.
     uint64_t getStreamsSendQueueLength();
 };
 

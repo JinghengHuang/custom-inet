@@ -199,6 +199,15 @@ AppSocket *Quic::findOrCreateAppSocket(int socketId)
     return appSocket;
 }
 
+int64_t Quic::getSendQueueLength(int socketId)
+{
+    auto it = socketIdAppSocketMap.find(socketId);
+    if (it == socketIdAppSocketMap.end())
+        return 0;
+    Connection *connection = it->second->getConnection();
+    return connection == nullptr ? 0 : (int64_t) connection->getStreamsSendQueueLength();
+}
+
 Connection *Quic::findConnection(uint64_t srcConnectionId)
 {
     EV_DEBUG << "find connection for ID " << srcConnectionId << endl;
