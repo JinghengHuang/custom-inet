@@ -194,6 +194,15 @@ simple Quic extends SimpleModule like IQuic
 
         bool sendZeroRttTokenAsServer = default(false);
 
+        // Stream scheduler: decides which stream sends next when several have data pending.
+        // "RR" round-robins over all streams with data, ignoring priority (the historical
+        // default). "Priority" serves the lowest priority value first, round-robining among
+        // streams of equal priority; the priority is set by the app per send (see
+        // QuicSocket::send(Packet*, streamId, priority)). QUIC defines no priority mechanism
+        // itself -- RFC 9000 section 2.3 leaves it to the implementation and requires that an
+        // API be offered -- so this is where an application's send order is honoured.
+        string streamScheduler @enum("RR","Priority") = default("RR");
+
         // Congestion Control
         string congestionControl = default("NewReno"); // Sets the congestion control algorithm (NewReno or No).
         bool accurateIncreaseInNewRenoCongestionAvoidance = default(true); // For NewReno in Congestion Avoidance, if true, increases cwnd after cwnd-acked bytes; if false, increases cwnd on every acked packet by acked_bytes/cwnd.

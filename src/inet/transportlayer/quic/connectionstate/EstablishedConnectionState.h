@@ -28,6 +28,8 @@ public:
     virtual void processAckFrame(const Ptr<const AckFrameHeader>& frameHeader, PacketNumberSpace pnSpace) override;
     virtual void processMaxDataFrame(const Ptr<const MaxDataFrameHeader>& frameHeader) override;
     virtual void processMaxStreamDataFrame(const Ptr<const MaxStreamDataFrameHeader>& frameHeader) override;
+    virtual void processResetStreamFrame(const Ptr<const ResetStreamFrameHeader>& frameHeader) override;
+    virtual ConnectionState *processResetStreamAppCommand(cMessage *msg) override;
     virtual void processStreamDataBlockedFrame(const Ptr<const StreamDataBlockedFrameHeader>& frameHeader) override;
     virtual void processDataBlockedFrame(const Ptr<const DataBlockedFrameHeader>& frameHeader) override;
     virtual void processCryptoFrame(const Ptr<const CryptoFrameHeader>& frameHeader, Packet *pkt) override;

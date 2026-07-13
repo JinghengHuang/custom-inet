@@ -44,6 +44,8 @@ public:
     virtual void processFrame(Packet *pkt, PacketNumberSpace pnSpace);
     virtual void processMaxDataFrame(const Ptr<const MaxDataFrameHeader>& frameHeader);
     virtual void processMaxStreamDataFrame(const Ptr<const MaxStreamDataFrameHeader>& frameHeader);
+    virtual void processResetStreamFrame(const Ptr<const ResetStreamFrameHeader>& frameHeader);
+    virtual ConnectionState *processResetStreamAppCommand(cMessage *msg);
     virtual void processStreamDataBlockedFrame(const Ptr<const StreamDataBlockedFrameHeader>& frameHeader);
     virtual void processDataBlockedFrame(const Ptr<const DataBlockedFrameHeader>& frameHeader);
     virtual void processCryptoFrame(const Ptr<const CryptoFrameHeader>& frameHeader, Packet *pkt);

@@ -72,12 +72,23 @@ class Connection
      * @param streamId Id of the stream.
      * @param data Data to enqueue.
      */
-    void newStreamData(uint64_t streamId, Ptr<const Chunk> data);
+    void newStreamData(uint64_t streamId, Ptr<const Chunk> data, int priority = 255);
 
     void processReceivedData(uint64_t streamId, uint64_t offset, Ptr<const Chunk> data);
     void accountReceivedPacket(uint64_t packetNumber, bool ackEliciting, PacketNumberSpace space, bool isIBitSet);
     void onMaxDataFrameReceived(uint64_t maxData);
     void onMaxStreamDataFrameReceived(uint64_t streamId, uint64_t maxStreamData);
+
+    // --- RESET_STREAM (RFC 9000 section 19.4) --------------------------------------------
+    /**
+     * Abandons the sending part of a stream at the app's request: drops everything still queued
+     * for it and sends a RESET_STREAM to the peer. This is what lets an application give up on
+     * data that is no longer worth delivering (e.g. MoQ's delivery timeout, draft-14 10.4.3)
+     * instead of having QUIC reliably deliver bytes that are already too late to be useful.
+     */
+    void resetStream(uint64_t streamId, uint64_t applicationErrorCode);
+    void onResetStreamFrameReceived(uint64_t streamId, uint64_t applicationErrorCode, uint64_t finalSize);
+    void onResetStreamFrameLost(uint64_t streamId, uint64_t applicationErrorCode, uint64_t finalSize);
     void onStreamDataBlockedFrameReceived(uint64_t streamId, uint64_t streamDataLimit);
     void onDataBlockedFrameReceived(uint64_t dataLimit);
     void onMaxDataFrameLost();

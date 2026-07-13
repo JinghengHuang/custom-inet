@@ -17,6 +17,7 @@ namespace inet::quic;
 enum FrameHeaderType {
     FRAME_HEADER_TYPE_PADDING = 0x00;
     FRAME_HEADER_TYPE_PING = 0x01;
+    FRAME_HEADER_TYPE_RESET_STREAM = 0x04;
     FRAME_HEADER_TYPE_STREAM = 0x0e;
     FRAME_HEADER_TYPE_ACK = 0x02;
     FRAME_HEADER_TYPE_CRYPTO = 0x06;
@@ -126,12 +127,46 @@ cplusplus(MaxDataFrameHeader) {{
     }
 }}
 
+//
+// RESET_STREAM frame (RFC 9000 section 19.4). Abruptly terminates the sending part of a
+// stream: the sender stops transmitting and retransmitting stream data, and the receiver
+// discards any data it already has. finalSize is the total number of bytes the sender
+// transmitted on the stream, which both sides use to keep flow-control accounting consistent
+// even though the tail of the stream is never delivered.
+//
+// Needed by Media over QUIC Transport, whose section 10.4.3 requires the publisher to reset
+// the underlying stream when an object exceeds its delivery timeout.
+//
+class ResetStreamFrameHeader extends FrameHeader
+{
+	frameType = FRAME_HEADER_TYPE_RESET_STREAM;
+	VariableLengthInteger streamId;
+	VariableLengthInteger applicationErrorCode;
+	VariableLengthInteger finalSize;
+}
+
+cplusplus(ResetStreamFrameHeader) {{
+  public:
+    void calcChunkLength() {
+        int64_t len = 1 + getVariableLengthIntegerSize(streamId)
+                        + getVariableLengthIntegerSize(applicationErrorCode)
+                        + getVariableLengthIntegerSize(finalSize);
+        this->setChunkLength(B(len));
+    }
+    std::string str() const override {
+        std::ostringstream os;
+        os << "RESET_STREAM[streamId=" << streamId << ", appErrorCode=" << applicationErrorCode
+           << ", finalSize=" << finalSize << "]";
+        return os.str();
+    }
+}}
+
 class MaxStreamDataFrameHeader extends FrameHeader
 {
-	frameType = FRAME_HEADER_TYPE_MAX_STREAM_DATA;	
+	frameType = FRAME_HEADER_TYPE_MAX_STREAM_DATA;
 	VariableLengthInteger streamId;
 	VariableLengthInteger maximumStreamData;
-}    
+}
 
 cplusplus(MaxStreamDataFrameHeader) {{
   public:

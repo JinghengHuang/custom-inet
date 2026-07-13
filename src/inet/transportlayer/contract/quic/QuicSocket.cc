@@ -86,15 +86,24 @@ void QuicSocket::connect(L3Address addr, uint16_t port)
 
 void QuicSocket::send(Packet *msg, uint64_t streamId)
 {
+    // Preserve the historical behaviour: no priority given means lowest priority, which the
+    // default RRScheduler ignores anyway.
+    send(msg, streamId, 255);
+}
+
+void QuicSocket::send(Packet *msg, uint64_t streamId, int priority)
+{
     if (streamId >= ( ((uint64_t)1) << 62)) {
         throw cRuntimeError("QuicSocket::send(): streamId too large");
     }
 
     msg->setKind(QUIC_C_SEND);
 
-    // set stream ID
+    // set stream ID and the app-assigned send priority
     auto& tags = msg->getTags();
-    tags.addTagIfAbsent<QuicStreamReq>()->setStreamID(streamId);
+    auto req = tags.addTagIfAbsent<QuicStreamReq>();
+    req->setStreamID(streamId);
+    req->setPriority(priority);
 
     sendToQuic(msg);
 }
@@ -137,6 +146,16 @@ void QuicSocket::recv(int64_t length, uint64_t streamId)
     cmd->setStreamID(streamId);
     cmd->setExpectedDataSize(length);
     Request *request = new Request("RECV", QUIC_C_RECEIVE);
+    request->setControlInfo(cmd);
+    sendToQuic(request);
+}
+
+void QuicSocket::resetStream(uint64_t streamId, uint64_t applicationErrorCode)
+{
+    QuicResetStreamCommand *cmd = new QuicResetStreamCommand();
+    cmd->setStreamID(streamId);
+    cmd->setApplicationErrorCode(applicationErrorCode);
+    Request *request = new Request("RESET_STREAM", QUIC_C_RESET_STREAM);
     request->setControlInfo(cmd);
     sendToQuic(request);
 }
@@ -277,6 +296,14 @@ void QuicSocket::processMessage(cMessage *msg) {
             if (cb) {
                 QuicNewToken *quicNewToken = check_and_cast<QuicNewToken *>(msg->getControlInfo());
                 cb->socketNewToken(this, quicNewToken->getToken());
+            }
+            delete msg;
+            break;
+        }
+        case QUIC_I_STREAM_RESET: {
+            if (cb) {
+                QuicStreamResetInd *ind = check_and_cast<QuicStreamResetInd *>(msg->getControlInfo());
+                cb->socketStreamReset(this, ind->getStreamID(), ind->getApplicationErrorCode());
             }
             delete msg;
             break;

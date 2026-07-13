@@ -115,6 +115,13 @@ public:
         virtual void socketMsgRejected(QuicSocket *socket) = 0;
 
         virtual void socketNewToken(QuicSocket *socket, const char *token) { };
+
+        /**
+         * Notifies the app that the peer reset a stream (RFC 9000 section 19.4): the rest of
+         * the stream will never arrive, so any partially reassembled message on it must be
+         * discarded. Default implementation ignores it, so existing apps are unaffected.
+         */
+        virtual void socketStreamReset(QuicSocket *socket, uint64_t streamId, uint64_t applicationErrorCode) { };
     };
 
     /**
@@ -211,6 +218,23 @@ public:
     void send(Packet *msg, uint64_t streamId);
 
     /**
+     * Sends a message over the specified stream, with an application-assigned send priority.
+     *
+     * QUIC defines no priority mechanism of its own; RFC 9000 section 2.3 requires that "a QUIC
+     * implementation SHOULD provide ways in which an application can indicate the relative
+     * priority of streams". This is that API. Lower values are served first (0 is highest),
+     * matching HTTP/3 Extensible Priorities and Media over QUIC Transport.
+     *
+     * The priority is only honoured when the Quic module's streamScheduler parameter selects
+     * PriorityScheduler; the default RRScheduler ignores it.
+     *
+     * @param msg The message to send.
+     * @param streamId The ID of the QUIC stream to use for the transfer.
+     * @param priority The stream's relative send priority; lower is served first.
+     */
+    void send(Packet *msg, uint64_t streamId, int priority);
+
+    /**
      * Calls send(msg, 0)
      *
      * @param msg The message to send.
@@ -225,6 +249,14 @@ public:
      * @param streamId The ID of the QUIC stream to receive data from.
      */
     void recv(int64_t length, uint64_t streamId);
+
+    /**
+     * Abruptly terminates the sending part of a stream (RFC 9000 section 19.4). QUIC discards
+     * any data still queued for the stream, stops retransmitting what it already sent, and
+     * tells the peer to discard what it received. Use this to give up on data that is no longer
+     * worth delivering rather than paying to deliver it reliably and late.
+     */
+    void resetStream(uint64_t streamId, uint64_t applicationErrorCode = 0);
 
     void connectAndSend(L3Address addr, uint16_t port, const char *token, Packet *msg, uint64_t streamId);
 

@@ -31,6 +31,11 @@ public:
 
     uint64_t id;
 
+    // Application-assigned send priority; lower is served first (RFC 9000 section 2.3 leaves
+    // prioritization to the implementation/application). Honoured by PriorityScheduler and
+    // ignored by RRScheduler. Defaults to the lowest priority so unset streams are unaffected.
+    int priority = 255;
+
     // ReceiveStream
     void bufferReceivedData(Ptr<const Chunk> data, uint64_t offset);
     void updateHighestRecievedOffset(uint64_t offset);
@@ -88,6 +93,25 @@ public:
     void streamDataLost(uint64_t offset, uint64_t length);
     void streamDataAcked(uint64_t offset, uint64_t length);
 
+    // --- RESET_STREAM (RFC 9000 sections 19.4 and 3.1) -----------------------------------
+    /**
+     * Abandons the sending part of this stream: no further stream data is sent, and data
+     * already sent is not retransmitted if lost.
+     *
+     * @return The final size, i.e. the number of bytes ever sent on this stream. The peer needs
+     * it to keep its flow-control accounting consistent even though the tail never arrives.
+     */
+    uint64_t resetSendStream();
+    bool isSendReset() const { return sendReset; }
+
+    /**
+     * Handles a RESET_STREAM from the peer: the rest of the stream will never arrive, so the
+     * partial data buffered for the app is discarded and flow control is advanced to finalSize
+     * (otherwise the connection window would never reopen for the bytes that were never sent).
+     */
+    void onResetStreamReceived(uint64_t finalSize);
+    bool isRecvReset() const { return recvReset; }
+
     //Statistic
     void measureStreamRcvDataBytes(uint64_t dataLength);
 
@@ -98,6 +122,12 @@ protected:
     Connection *connection;
 
 private:
+    // RESET_STREAM state. highestSentOffset is the end offset of the highest stream frame ever
+    // generated, which is the final size reported when the sending part is reset.
+    uint64_t highestSentOffset = 0;
+    bool sendReset = false;
+    bool recvReset = false;
+
     StreamSndQueue sendQueue;
     StreamRcvQueue *receiveQueue = nullptr;
     StreamFlowController *streamFlowController = nullptr;

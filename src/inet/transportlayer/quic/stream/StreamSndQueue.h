@@ -101,6 +101,17 @@ public:
     uint64_t getTotalDataLength();
 
     /**
+     * Discards all buffered data and forgets every outstanding region, so nothing further is
+     * sent or retransmitted on this stream. Used when the sending part is reset (RESET_STREAM).
+     * addOffset is deliberately left untouched: stream offsets must keep increasing, and the
+     * final size we report to the peer is derived from what was already sent.
+     */
+    void discardAll() {
+        sendBuffer.clear();
+        outstandingRegions.clear();
+    }
+
+    /**
      * Returns a human readable string representation.
      */
     virtual std::string str() const {

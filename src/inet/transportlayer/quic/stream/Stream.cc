@@ -58,6 +58,12 @@ Ptr<StreamFrameHeader> Stream::createHeader(StreamSndQueue::Region region)
 
 uint64_t Stream::getNextStreamFrameSize(uint64_t maxFrameSize)
 {
+    if (sendReset) {
+        // The sending part was reset: nothing more is ever sent on this stream, so it is not
+        // schedulable. Keeps the scheduler from picking a stream it can no longer serve.
+        return 0;
+    }
+
     StreamSndQueue::Region region = sendQueue.getNextSendRegion();
     if (region.offset == b(-1)) {
         // no data to send
@@ -165,7 +171,47 @@ QuicFrame *Stream::generateNextStreamFrame(uint64_t maxFrameSize)
     streamFlowController->onStreamFrameSent(B(region.length).get());
     connection->getConnectionFlowController()->onStreamFrameSent(B(region.length).get());
 
+    uint64_t endOffset = B(region.offset + region.length).get();
+    if (endOffset > highestSentOffset)
+        highestSentOffset = endOffset;
+
     return frame;
+}
+
+uint64_t Stream::resetSendStream()
+{
+    // Already reset: report the same final size, a reset is idempotent.
+    if (sendReset)
+        return highestSentOffset;
+
+    sendReset = true;
+
+    // Drop everything still queued for this stream. Note we do NOT roll back the flow
+    // controller: bytes already sent stay accounted for on both sides (that is exactly what
+    // finalSize communicates), while bytes never sent were never counted in the first place.
+    sendQueue.discardAll();
+    stats->getMod()->emit(sendBufferUnsentAppDataStat, sendQueue.getTotalDataLengthToSend());
+
+    return highestSentOffset;
+}
+
+void Stream::onResetStreamReceived(uint64_t finalSize)
+{
+    if (recvReset)
+        return;
+    recvReset = true;
+
+    // The tail of the stream will never arrive. Advance the receive-side flow control to the
+    // final size and count the gap as consumed, otherwise those bytes stay charged against the
+    // connection window forever and the peer eventually stalls (the window never reopens).
+    uint64_t alreadyReceived = streamFlowControlResponder->getHighestRecievedOffset();
+    updateHighestRecievedOffset(finalSize);
+    if (finalSize > alreadyReceived)
+        processFlowControlResponder(finalSize - alreadyReceived);
+
+    // Discard partial data buffered for the app: the object it belongs to can never complete.
+    if (receiveQueue != nullptr)
+        receiveQueue->discardAll();
 }
 
 const Ptr<const Chunk> Stream::getDataToSend(uint64_t offset, uint64_t length)
@@ -179,6 +225,13 @@ const Ptr<const Chunk> Stream::getDataToSend(uint64_t offset, uint64_t length)
 
 void Stream::streamDataLost(uint64_t offset, uint64_t length)
 {
+    if (sendReset) {
+        // RFC 9000 section 3.1: after RESET_STREAM the sender must not retransmit stream data.
+        // The data is gone from the send queue anyway; just don't resurrect the flow-control
+        // accounting for it.
+        return;
+    }
+
     sendQueue.dataLost(B(offset), B(length));
     streamFlowController->onStreamFrameLost(length);
     connection->getConnectionFlowController()->onStreamFrameLost(length);

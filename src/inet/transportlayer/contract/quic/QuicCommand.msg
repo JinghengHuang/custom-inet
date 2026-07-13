@@ -26,6 +26,7 @@ enum QuicCommandCode
     QUIC_C_RECEIVE = 6;
     QUIC_C_ACCEPT = 7;
     QUIC_C_CONNECT_AND_SEND = 8;
+    QUIC_C_RESET_STREAM = 9;
 }
 
 
@@ -48,14 +49,24 @@ enum QuicStatusInd
     QUIC_I_SENDQUEUE_DRAIN = 9;
     QUIC_I_MSG_REJECTED = 10;
     QUIC_I_NEW_TOKEN = 11;
+    QUIC_I_STREAM_RESET = 12;
 }
 
 //
 // Tag that allows to specify the stream.
 //
+// priority carries the application's relative send priority for the stream, as RFC 9000
+// section 2.3 requires implementations to offer ("QUIC does not provide a mechanism for
+// exchanging prioritization information. Instead, it relies on receiving priority information
+// from the application."). Lower values are served first, matching HTTP/3 Extensible Priorities
+// (RFC 9218) and Media over QUIC Transport. It is honoured only by PriorityScheduler; the
+// default RRScheduler ignores it. 255 is the lowest priority, and is the default so that
+// applications which never set a priority keep their existing behaviour.
+//
 class QuicStreamReq extends TagBase
 {
     uint64_t streamID;
+    int priority = 255;
 }
 
 //
@@ -101,6 +112,29 @@ class QuicRecvCommand extends QuicCommand
 {
     uint64_t streamID;
     int64_t expectedDataSize;
+}
+
+//
+// App command to abruptly terminate the sending part of a stream (RFC 9000 section 19.4).
+// QUIC stops sending and retransmitting data on the stream, and tells the peer to discard
+// whatever it has already received for it.
+//
+// @see ~QuicCommandCode
+//
+class QuicResetStreamCommand extends QuicCommand
+{
+    uint64_t streamID;
+    uint64_t applicationErrorCode = 0;
+}
+
+//
+// Sent with message kind QUIC_I_STREAM_RESET to tell the app that the peer reset a stream,
+// so any partially received message on it will never complete and must be discarded.
+//
+class QuicStreamResetInd extends QuicCommand
+{
+    uint64_t streamID;
+    uint64_t applicationErrorCode;
 }
 
 //

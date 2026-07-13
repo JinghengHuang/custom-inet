@@ -38,6 +38,7 @@ public:
     virtual void sendClosed();
     virtual void sendDestroyed();
     virtual void sendDataNotification(uint64_t streamId, uint64_t dataSize);
+    virtual void sendStreamReset(uint64_t streamId, uint64_t applicationErrorCode);
     virtual void sendToken(std::string clientToken);
 
     Connection *getConnection() {

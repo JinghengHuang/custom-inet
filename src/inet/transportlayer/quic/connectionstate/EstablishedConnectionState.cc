@@ -17,11 +17,25 @@ void EstablishedConnectionState::start()
     context->established();
 }
 
+void EstablishedConnectionState::processResetStreamFrame(const Ptr<const ResetStreamFrameHeader>& frameHeader)
+{
+    context->onResetStreamFrameReceived(frameHeader->getStreamId(),
+                                        frameHeader->getApplicationErrorCode(),
+                                        frameHeader->getFinalSize());
+}
+
+ConnectionState *EstablishedConnectionState::processResetStreamAppCommand(cMessage *msg)
+{
+    auto *cmd = check_and_cast<QuicResetStreamCommand *>(msg->getControlInfo());
+    context->resetStream(cmd->getStreamID(), cmd->getApplicationErrorCode());
+    return this;
+}
+
 ConnectionState *EstablishedConnectionState::processSendAppCommand(cMessage *msg)
 {
     Packet *pkt = check_and_cast<Packet *>(msg);
-    auto streamId = pkt->getTag<QuicStreamReq>()->getStreamID();
-    context->newStreamData(streamId, pkt->peekData());
+    auto streamReq = pkt->getTag<QuicStreamReq>();
+    context->newStreamData(streamReq->getStreamID(), pkt->peekData(), streamReq->getPriority());
     //delete pkt;
 
     return this;

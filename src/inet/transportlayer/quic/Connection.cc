@@ -15,7 +15,9 @@
 #include "connectionstate/EstablishedConnectionState.h"
 #include "connectionstate/InitialConnectionState.h"
 #include "PacketBuilder.h"
+#include "packet/QuicResetStreamFrame.h"
 #include "scheduler/RRScheduler.h"
+#include "scheduler/PriorityScheduler.h"
 #include "congestioncontrol/CongestionControlFactory.h"
 #include "PmtuValidator.h"
 #include "exception/InvalidTokenException.h"
@@ -62,8 +64,17 @@ Connection::Connection(Quic *quicSimpleMod, UdpSocket *udpSocket, AppSocket *app
     sendDataDuringInitalDplpmtudBase = quicSimpleMod->par("sendDataDuringInitalDplpmtudBase");
     //reduceTlpSizeOnlyIfPmtuInvalidPossible = quicSimpleMod->par("reduceTlpSizeOnlyIfPmtuInvalidPossible");
 
-    // TODO: create Scheduler depending on ned file parameter
-    scheduler = new RRScheduler(&streamMap);
+    // Stream scheduler is selectable via the Quic module's streamScheduler parameter.
+    // "RR" (default) preserves the historical round-robin behaviour; "Priority" honours the
+    // per-stream priority the app sets on each send, which is what RFC 9000 section 2.3 expects
+    // an implementation to provide and what MoQ's send-order algorithm requires.
+    const char *schedulerName = quicSimpleMod->par("streamScheduler");
+    if (!strcmp(schedulerName, "Priority"))
+        scheduler = new PriorityScheduler(&streamMap);
+    else if (!strcmp(schedulerName, "RR"))
+        scheduler = new RRScheduler(&streamMap);
+    else
+        throw cRuntimeError("Unknown streamScheduler '%s' (expected \"RR\" or \"Priority\")", schedulerName);
 
     //receivedPacketsAccountant = new ReceivedPacketsAccountant(createTimer(TimerType::ACK_DELAY_TIMER, "AckDelayTimer"), transportParameter);
     //receivedPacketsAccountant->readParameters(quicSimpleMod);
@@ -146,10 +157,13 @@ uint64_t Connection::getStreamsSendQueueLength()
     return length;
 }
 
-void Connection::newStreamData(uint64_t streamId, Ptr<const Chunk> data)
+void Connection::newStreamData(uint64_t streamId, Ptr<const Chunk> data, int priority)
 {
     if (acceptDataFromApp) {
         Stream *stream = findOrCreateStream(streamId);
+        // Record the app-assigned send priority (RFC 9000 section 2.3). Only PriorityScheduler
+        // acts on it; RRScheduler ignores it.
+        stream->priority = priority;
         stream->enqueueDataFromApp(data);
         sendPackets();
 
@@ -453,6 +467,63 @@ void Connection::onMaxDataFrameLost(){
     auto maxDataFrame = connectionFlowControlResponder->onMaxDataFrameLost();
     controlQueue.push_back(maxDataFrame);
     sendPackets(); // send retransmission of FC update immediately
+}
+
+void Connection::resetStream(uint64_t streamId, uint64_t applicationErrorCode)
+{
+    auto it = streamMap.find(streamId);
+    if (it == streamMap.end()) {
+        // Nothing was ever sent on this stream, so there is nothing to reset and the peer has
+        // no state for it either.
+        EV_DEBUG << "resetStream: unknown stream " << streamId << ", ignoring" << endl;
+        return;
+    }
+    Stream *stream = it->second;
+    if (stream->isSendReset())
+        return; // already reset; RESET_STREAM is idempotent
+
+    uint64_t finalSize = stream->resetSendStream();
+    EV_INFO << "Resetting stream " << streamId << " (finalSize=" << finalSize
+            << ", appErrorCode=" << applicationErrorCode << ")" << endl;
+
+    controlQueue.push_back(new QuicResetStreamFrame(this, streamId, applicationErrorCode, finalSize));
+
+    // Dropping the stream's queued data may have taken the connection's send queue back under
+    // the low-water mark, which is precisely the point of resetting: let the app refill with
+    // fresher data. Re-run the same check newStreamData does.
+    if (!acceptDataFromApp) {
+        uint64_t queueLength = getStreamsSendQueueLength();
+        if (queueLength < sendQueueLimit * sendQueueLowWaterRatio) {
+            acceptDataFromApp = true;
+            sendQueueBelowLowWater = true;
+            appSocket->sendSendQueueDrain();
+        }
+    }
+
+    sendPackets();
+}
+
+void Connection::onResetStreamFrameReceived(uint64_t streamId, uint64_t applicationErrorCode, uint64_t finalSize)
+{
+    Stream *stream = findOrCreateStream(streamId);
+    stream->onResetStreamReceived(finalSize);
+
+    EV_INFO << "Stream " << streamId << " was reset by peer (finalSize=" << finalSize
+            << ", appErrorCode=" << applicationErrorCode << ")" << endl;
+
+    // Tell the app, so it can drop whatever partial message it was reassembling on this stream.
+    appSocket->sendStreamReset(streamId, applicationErrorCode);
+
+    // Advancing the receiver's flow control may have reopened the connection window.
+    sendPackets();
+}
+
+void Connection::onResetStreamFrameLost(uint64_t streamId, uint64_t applicationErrorCode, uint64_t finalSize)
+{
+    // RFC 9000 section 13.3: retransmit until acknowledged, otherwise the peer waits forever
+    // for data that will never come.
+    controlQueue.push_back(new QuicResetStreamFrame(this, streamId, applicationErrorCode, finalSize));
+    sendPackets();
 }
 
 void Connection::onMaxStreamDataFrameReceived(uint64_t streamId, uint64_t maxStreamData){

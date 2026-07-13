@@ -28,6 +28,8 @@ ConnectionState *ConnectionState::processAppCommand(cMessage *msg)
             return processSendAppCommand(msg);
         case QUIC_C_RECEIVE:
             return processRecvAppCommand(msg);
+        case QUIC_C_RESET_STREAM:
+            return processResetStreamAppCommand(msg);
         case QUIC_C_CONNECT_AND_SEND: // 0-RTT connection setup
             return processConnectAndSendAppCommand(msg);
         case QUIC_C_CLOSE: // close
@@ -195,6 +197,8 @@ void ConnectionState::processFrame(Packet *pkt, PacketNumberSpace pnSpace)
             return processMaxDataFrame(staticPtrCast<const MaxDataFrameHeader>(frameHeader));
         case FRAME_HEADER_TYPE_MAX_STREAM_DATA:
             return processMaxStreamDataFrame(staticPtrCast<const MaxStreamDataFrameHeader>(frameHeader));
+        case FRAME_HEADER_TYPE_RESET_STREAM:
+            return processResetStreamFrame(staticPtrCast<const ResetStreamFrameHeader>(frameHeader));
         case FRAME_HEADER_TYPE_DATA_BLOCKED:
             return processDataBlockedFrame(staticPtrCast<const DataBlockedFrameHeader>(frameHeader));
         case FRAME_HEADER_TYPE_STREAM_DATA_BLOCKED:
@@ -235,6 +239,17 @@ void ConnectionState::processMaxDataFrame(const Ptr<const MaxDataFrameHeader>& f
 void ConnectionState::processMaxStreamDataFrame(const Ptr<const MaxStreamDataFrameHeader>& frameHeader)
 {
     throw cRuntimeError("Max_Stream_Data frame unexpected in the current state");
+}
+
+void ConnectionState::processResetStreamFrame(const Ptr<const ResetStreamFrameHeader>& frameHeader)
+{
+    throw cRuntimeError("Reset_Stream frame unexpected in the current state");
+}
+
+ConnectionState *ConnectionState::processResetStreamAppCommand(cMessage *msg)
+{
+    // Only meaningful once the connection carries streams; EstablishedConnectionState overrides.
+    throw cRuntimeError("Reset_Stream app command unexpected in the current state");
 }
 
 void ConnectionState::processStreamDataBlockedFrame(const Ptr<const StreamDataBlockedFrameHeader>& frameHeader)

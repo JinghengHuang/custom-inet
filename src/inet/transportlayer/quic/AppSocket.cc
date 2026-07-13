@@ -86,6 +86,18 @@ void AppSocket::sendDataNotification(uint64_t streamId, uint64_t dataSize)
     sendIndication(indication);
 }
 
+void AppSocket::sendStreamReset(uint64_t streamId, uint64_t applicationErrorCode)
+{
+    EV_INFO << "Notifying app: peer reset stream " << streamId << endl;
+    auto indication = new Indication("stream: reset by peer", QUIC_I_STREAM_RESET);
+
+    QuicStreamResetInd *ctrInfo = new QuicStreamResetInd();
+    ctrInfo->setStreamID(streamId);
+    ctrInfo->setApplicationErrorCode(applicationErrorCode);
+    indication->setControlInfo(ctrInfo);
+    sendIndication(indication);
+}
+
 void AppSocket::sendToken(std::string clientToken)
 {
     auto indication = new Indication("client token", QUIC_I_NEW_TOKEN);

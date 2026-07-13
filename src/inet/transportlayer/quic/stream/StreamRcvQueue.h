@@ -37,6 +37,13 @@ public:
     bool hasDataForApp();
     void push(Ptr<const Chunk> data, uint64_t offset);
     const Ptr<const Chunk>  pop(B dataSize);
+
+    /**
+     * Drops all buffered (and any out-of-order) data. Used when the peer resets the stream:
+     * the remainder will never arrive, so the partial data can never form a complete message
+     * and must not be handed to the app.
+     */
+    void discardAll() { reorderBuffer.clear(); }
     uint64_t offsetToSeq(B offs) const { return (uint64_t)offs.get(); }
 
 private:

@@ -50,8 +50,8 @@ ConnectionState *InitialConnectionState::processConnectAndSendAppCommand(cMessag
     // send client Initial Packet with token if it is larger than 0
     context->sendClientInitialPacket(token);
 
-    auto streamId = pkt->getTag<QuicStreamReq>()->getStreamID();
-    context->newStreamData(streamId, pkt->peekData());
+    auto streamReq = pkt->getTag<QuicStreamReq>();
+    context->newStreamData(streamReq->getStreamID(), pkt->peekData(), streamReq->getPriority());
 
     return new InitialSentConnectionState(context);
 }
