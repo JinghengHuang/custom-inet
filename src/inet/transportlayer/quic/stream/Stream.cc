@@ -168,12 +168,16 @@ QuicFrame *Stream::generateNextStreamFrame(uint64_t maxFrameSize)
 
     stats->getMod()->emit(sendBufferUnsentAppDataStat, sendQueue.getTotalDataLengthToSend());
 
-    streamFlowController->onStreamFrameSent(B(region.length).get());
-    connection->getConnectionFlowController()->onStreamFrameSent(B(region.length).get());
-
+    // RFC 9000 4.1: flow control counts the highest OFFSET sent on the stream, not the number of
+    // bytes transmitted, so a retransmission consumes no further credit. Charge only the part of
+    // this frame that lies beyond what we have already sent; re-sent regions charge nothing.
     uint64_t endOffset = B(region.offset + region.length).get();
-    if (endOffset > highestSentOffset)
+    if (endOffset > highestSentOffset) {
+        uint64_t newlySent = endOffset - highestSentOffset;
         highestSentOffset = endOffset;
+        streamFlowController->onStreamFrameSent(newlySent);
+        connection->getConnectionFlowController()->onStreamFrameSent(newlySent);
+    }
 
     return frame;
 }
@@ -250,9 +254,12 @@ void Stream::streamDataLost(uint64_t offset, uint64_t length)
         return;
     }
 
+    // Do NOT roll back the flow controllers here. Credit is charged against the highest offset
+    // sent (RFC 9000 4.1), and losing a frame does not un-send those offsets. Decrementing made
+    // the sender believe it had credit it did not have, so after enough losses it sent past the
+    // receiver's advertised limit and the receiver aborted with FLOW_CONTROL_ERROR -- which is
+    // why this only ever bit at small windows, where the credit is tight.
     sendQueue.dataLost(B(offset), B(length));
-    streamFlowController->onStreamFrameLost(length);
-    connection->getConnectionFlowController()->onStreamFrameLost(length);
     stats->getMod()->emit(sendBufferUnsentAppDataStat, sendQueue.getTotalDataLengthToSend());
 }
 
