@@ -201,13 +201,31 @@ void Stream::onResetStreamReceived(uint64_t finalSize)
         return;
     recvReset = true;
 
-    // The tail of the stream will never arrive. Advance the receive-side flow control to the
-    // final size and count the gap as consumed, otherwise those bytes stay charged against the
-    // connection window forever and the peer eventually stalls (the window never reopens).
-    uint64_t alreadyReceived = streamFlowControlResponder->getHighestRecievedOffset();
+    // The tail of the stream will never arrive. RFC 9000 section 4.5: the final size is what both
+    // endpoints use to account for the flow control credit the stream consumed. Since we discard
+    // the data rather than deliver it, that credit has to be released here -- at BOTH levels.
+    //
+    // Releasing it only at stream level (which is what processFlowControlResponder does) is not
+    // enough: the connection-level responder is otherwise advanced solely in getDataForApp(), on
+    // bytes the application actually pops. Bytes abandoned by a reset are never popped, so every
+    // reset would permanently burn that much of the connection window. It never reopens, the
+    // sender's queue stops draining, and the connection deadlocks -- which is exactly what a
+    // publisher doing frequent delivery-timeout resets does to itself.
     updateHighestRecievedOffset(finalSize);
-    if (finalSize > alreadyReceived)
-        processFlowControlResponder(finalSize - alreadyReceived);
+
+    // Release the credit for every byte of this stream the app never consumed: both the tail the
+    // peer abandoned and anything that did arrive but is being discarded here.
+    if (finalSize > consumedByApp) {
+        uint64_t abandoned = finalSize - consumedByApp;
+        consumedByApp = finalSize;
+
+        ConnectionFlowControlResponder *connFcr = connection->getConnectionFlowControlResponder();
+        connFcr->updateConsumedData(abandoned);
+        if (connFcr->isSendMaxDataFrame())
+            connection->getControlQueue()->push_back(connFcr->generateMaxDataFrame());
+
+        processFlowControlResponder(abandoned); // stream-level credit
+    }
 
     // Discard partial data buffered for the app: the object it belongs to can never complete.
     if (receiveQueue != nullptr)
@@ -281,6 +299,8 @@ Ptr<const Chunk> Stream::getDataForApp(B dataSize)
 {
     Ptr<const Chunk> chunk = receiveQueue->pop(dataSize);
     auto chunkSize = B(chunk->getChunkLength()).get();
+
+    consumedByApp += chunkSize;
 
     ConnectionFlowControlResponder *connectionFlowControlResponder = connection->getConnectionFlowControlResponder();
     connectionFlowControlResponder->updateConsumedData(chunkSize);

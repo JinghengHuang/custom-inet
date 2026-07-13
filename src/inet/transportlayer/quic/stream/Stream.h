@@ -125,6 +125,10 @@ private:
     // RESET_STREAM state. highestSentOffset is the end offset of the highest stream frame ever
     // generated, which is the final size reported when the sending part is reset.
     uint64_t highestSentOffset = 0;
+    // Bytes of this stream the application has actually popped. On a reset, every byte the peer
+    // says it sent (finalSize) that we never handed to the app still holds flow control credit,
+    // and must be released explicitly or the connection window leaks shut.
+    uint64_t consumedByApp = 0;
     bool sendReset = false;
     bool recvReset = false;
 
